@@ -311,13 +311,13 @@
         .arrow img { width: 20px; height: 20px; display: block; }
         
         .arrow-up {
-            background-image: url('images_onepiece/arrow-up.png');
+            background-image: url('assets/arrow-up.png');
             background-repeat: no-repeat;
             background-position: center;
             background-size: contain;
         }
         .arrow-down {
-            background-image: url('images_onepiece/arrow-down.png');
+            background-image: url('assets/arrow-down.png');
             background-repeat: no-repeat;
             background-position: center;
             background-size: contain;
@@ -441,7 +441,7 @@
       homeLink: "../accueil.html",
       customBackground: "transparent",
       showHome: true,
-      logoUrl: "images_onepiece/titre_foot.png"
+      logoUrl: "assets/titre_foot.png"
     });
   }
 </script>
@@ -488,8 +488,8 @@
     <div class="legend-item"><span class="legend-box legend-correct"></span> Correct</div>
     <div class="legend-item"><span class="legend-box legend-wrong"></span> Incorrect</div>
     <div class="legend-item"><span class="legend-box legend-orange"></span> Nationalités inversées / Même championnat</div>
-    <div class="legend-item"><img src="images_onepiece/arrow-up.png" class="legend-arrow"> Plus grand</div>
-    <div class="legend-item"><img src="images_onepiece/arrow-down.png" class="legend-arrow"> Plus petit</div>
+    <div class="legend-item"><img src="assets/arrow-up.png" class="legend-arrow"> Plus grand</div>
+    <div class="legend-item"><img src="assets/arrow-down.png" class="legend-arrow"> Plus petit</div>
 </div>
 
 <script type="module">
@@ -1069,8 +1069,8 @@ function makeGuess(player, shouldSave = true) {
     row.appendChild(createCell(player.poste, player.poste === targetPlayer.poste));
 
     // 5. Âge
-    const upImgHtml = '<img src="images_onepiece/arrow-up.png" alt="up">';
-    const downImgHtml = '<img src="images_onepiece/arrow-down.png" alt="down">';
+    const upImgHtml = '<img src="assets/arrow-up.png" alt="up">';
+    const downImgHtml = '<img src="assets/arrow-down.png" alt="down">';
     let ageArrow = '';
     const playerage = parseInt(player.age, 10) || 0;
     const targetage = parseInt(targetPlayer.age, 10) || 0;
