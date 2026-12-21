@@ -753,7 +753,7 @@ def _load_existing_origin_seas(seas_path: Path) -> dict[str, list[str]]:
 def scrape_character_via_api(
     entry: dict[str, str],
     origin_seas_out: dict[str, list[str]] | None = None,
-    origin_seas_lock: threading.Lock | None = None,
+    origin_seas_lock: Optional[object] = None,
 ) -> dict[str, Any] | None:
     title = entry["title"]
     try:
