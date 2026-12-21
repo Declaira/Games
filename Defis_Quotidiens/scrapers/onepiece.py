@@ -6,7 +6,7 @@ import sys
 import threading
 import unicodedata
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 from urllib.parse import unquote, urljoin, urlparse
 
 import pandas as pd
@@ -714,7 +714,7 @@ def extract_devil_fruit(infobox: Tag | None) -> str:
 def _merge_origin_seas(
     target: dict[str, list[str]],
     source: Any,
-    lock: threading.Lock | None = None,
+    lock: Optional[object] = None,
 ) -> None:
     """Fusionne un mapping {mer: [lieux...]} dans `target` sans doublons."""
     if not isinstance(source, dict):
