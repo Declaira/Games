@@ -1,0 +1,46 @@
+name: Refresh Game Data
+
+on:
+  schedule:
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Domaine à rafraîchir (all, football, pokemon, onepiece)"
+        required: true
+        default: "all"
+
+permissions:
+  contents: write
+
+jobs:
+  scrape-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run scrapers
+        env:
+          DOMAIN: ${{ inputs.domain || 'all' }}
+        run: python -m scrapers.cli --domain "$DOMAIN"
+
+      - name: Commit and push updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ assets/
+          if git diff --staged --quiet; then
+            echo "Aucun changement détecté."
+          else
+            git commit -m "chore(data): refresh ${{ inputs.domain || 'all' }} data"
+            git push
+          fi
