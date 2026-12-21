@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import random
 import re
 import time
@@ -20,7 +21,9 @@ HEADERS = {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Referer": "https://www.transfermarkt.fr/",
 }
 
 LEAGUES = {
@@ -31,6 +34,14 @@ LEAGUES = {
     "Ligue 1": "FR1",
     "Saudi Pro League": "SA1",
     "MLS": "MLS1",
+}
+
+FOOTBALL_DATA_COMPETITIONS = {
+    "Premier League": "PL",
+    "La Liga": "PD",
+    "Bundesliga": "BL1",
+    "Serie A": "SA",
+    "Ligue 1": "FL1",
 }
 
 ENGLISH_FIELDNAMES = [
@@ -63,8 +74,6 @@ FIELD_MAPPING_EN_TO_FR = {
     "Nationality 2": "Nationalite_2",
 }
 
-FRENCH_FIELDNAMES = [FIELD_MAPPING_EN_TO_FR[key] for key in ENGLISH_FIELDNAMES]
-
 
 def clean_market_value(val_str: str) -> int | None:
     if not val_str or val_str == "-" or "vidé" in val_str.lower():
@@ -93,9 +102,12 @@ def clean_height(height_str: str) -> str:
     return ""
 
 
-def get_soup(url: str) -> BeautifulSoup | None:
+def get_soup(session: requests.Session, url: str) -> BeautifulSoup | None:
     try:
-        response = requests.get(url, headers=HEADERS, timeout=15)
+        response = session.get(url, timeout=15)
+        if response.status_code == 202 or not response.text.strip():
+            logger.warning("Blocked or empty response (%s) for %s", response.status_code, url)
+            return None
         response.raise_for_status()
         return BeautifulSoup(response.text, "html.parser")
     except requests.RequestException as exc:
@@ -103,11 +115,11 @@ def get_soup(url: str) -> BeautifulSoup | None:
         return None
 
 
-def get_clubs() -> list[dict[str, str]]:
+def get_clubs(session: requests.Session) -> list[dict[str, str]]:
     clubs: list[dict[str, str]] = []
     for league_name, league_code in LEAGUES.items():
         url = f"{BASE_URL}/{league_name}/startseite/wettbewerb/{league_code}"
-        soup = get_soup(url)
+        soup = get_soup(session, url)
         if not soup:
             continue
 
@@ -127,11 +139,12 @@ def get_clubs() -> list[dict[str, str]]:
                         "league": league_name,
                     }
                 )
+        time.sleep(random.uniform(1.0, 2.0))
     return clubs
 
 
-def parse_club_players(club: dict[str, str]) -> list[dict[str, Any]]:
-    soup = get_soup(club["url"])
+def parse_club_players(session: requests.Session, club: dict[str, str]) -> list[dict[str, Any]]:
+    soup = get_soup(session, club["url"])
     if not soup:
         return []
 
@@ -216,11 +229,70 @@ def to_french_player_record(player: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _fetch_football_data_fallback(limit: int | None = None) -> list[dict[str, Any]]:
+    """Fallback optionnel via football-data.org si FOOTBALL_DATA_API_KEY est défini."""
+    api_key = os.getenv("FOOTBALL_DATA_API_KEY", "").strip()
+    if not api_key:
+        return []
+
+    headers = {"X-Auth-Token": api_key}
+    records: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    for league_name, code in FOOTBALL_DATA_COMPETITIONS.items():
+        if limit is not None and len(records) >= limit:
+            break
+        try:
+            resp = requests.get(
+                f"https://api.football-data.org/v4/competitions/{code}/teams",
+                headers=headers,
+                timeout=20,
+            )
+            resp.raise_for_status()
+            teams = resp.json().get("teams", [])
+        except requests.RequestException as exc:
+            logger.warning("Fallback football-data failed for %s: %s", league_name, exc)
+            continue
+
+        for team in teams:
+            club_name = team.get("name", "")
+            club_id = str(team.get("id", ""))
+            for player in team.get("squad", []):
+                pid = str(player.get("id", ""))
+                if not pid or pid in seen_ids:
+                    continue
+                seen_ids.add(pid)
+                records.append(
+                    {
+                        "ID": pid,
+                        "nom": player.get("name", ""),
+                        "club": club_name,
+                        "club_ID": club_id,
+                        "championnat": league_name,
+                        "photo_URL": "",
+                        "valeur_marchande": None,
+                        "taille": "",
+                        "poste": player.get("position", ""),
+                        "age": "",
+                        "Nationalite_1": player.get("nationality", ""),
+                        "Nationalite_2": "",
+                    }
+                )
+                if limit is not None and len(records) >= limit:
+                    break
+        time.sleep(1.0)
+
+    return records
+
+
 def run(limit: int | None = None) -> Path:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     output_file = DATA_DIR / "football_players.json"
 
-    clubs = get_clubs()
+    session = requests.Session()
+    session.headers.update(HEADERS)
+
+    clubs = get_clubs(session)
     logger.info("Found %d clubs across %d leagues", len(clubs), len(LEAGUES))
 
     collected_fr: list[dict[str, Any]] = []
@@ -230,7 +302,7 @@ def run(limit: int | None = None) -> Path:
 
         time.sleep(random.uniform(1.2, 2.5))
         logger.debug("[%d/%d] Scraping club %s (%s)", idx, len(clubs), club["name"], club["league"])
-        club_players = parse_club_players(club)
+        club_players = parse_club_players(session, club)
 
         for player in club_players:
             market_val = player.get("Market Value")
@@ -239,8 +311,21 @@ def run(limit: int | None = None) -> Path:
                 if limit is not None and len(collected_fr) >= limit:
                     break
 
+    if not collected_fr:
+        fallback_records = _fetch_football_data_fallback(limit=limit)
+        if fallback_records:
+            collected_fr = fallback_records
+            logger.info("Used football-data.org fallback (%d players)", len(collected_fr))
+
+    if not collected_fr:
+        raise RuntimeError(
+            "Transfermarkt blocked GitHub Actions (0 players collected) and no fallback data was available; "
+            "keeping existing football_players.json intact."
+        )
+
     with output_file.open("w", encoding="utf-8") as handle:
         json.dump(collected_fr, handle, ensure_ascii=False, indent=4)
 
     logger.info("Saved %d football players to %s", len(collected_fr), output_file)
     return output_file
+
